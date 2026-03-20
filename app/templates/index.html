@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Picas y Fijas</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 16px; }
+    h1 { color: #333; }
+    .section { border: 1px solid #ccc; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+    label { display: block; margin-top: 8px; font-weight: bold; }
+    input[type=text] { padding: 6px; width: 100%; box-sizing: border-box; margin-top: 4px; }
+    button { margin-top: 10px; padding: 8px 16px; cursor: pointer; }
+    #result { color: green; font-weight: bold; margin-top: 8px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 6px 12px; text-align: center; }
+    th { background: #f0f0f0; }
+    .msg { margin-top: 10px; font-weight: bold; color: #555; }
+    .win  { color: green; }
+    .lose { color: red; }
+    #gameArea { display: none; }
+    #turnBanner { background: #fffbe6; border: 1px solid #f0c040; border-radius: 6px;
+                  padding: 8px 12px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Picas y Fijas</h1>
+
+  <!-- Validator -->
+  <div class="section">
+    <h2>Validar número</h2>
+    <input type="text" id="numberInput" placeholder="Número de 4 dígitos no repetidos" maxlength="4" />
+    <button onclick="validateNumber()" id="validateButton">Validar</button>
+    <p id="result"></p>
+  </div>
+
+  <!-- Setup -->
+  <div class="section" id="setupArea">
+    <h2>Nueva partida</h2>
+    <label>Modo:
+      <select id="modeSelect" onchange="onModeChange()">
+        <option value="solo">Solo (vs máquina)</option>
+        <option value="duo">Duo (2 jugadores)</option>
+      </select>
+    </label>
+    <label>Jugador 1 (nombre): <input type="text" id="player1Input" placeholder="Tu nombre" /></label>
+    <div id="duoFields" style="display:none">
+      <label>Jugador 2 (nombre): <input type="text" id="player2Input" placeholder="Nombre del oponente" /></label>
+      <label>Número secreto para Jugador 1 (lo pone Jugador 2):
+        <input type="text" id="secretInput" placeholder="4 dígitos únicos" maxlength="4" />
+      </label>
+    </div>
+    <button onclick="startGame()" id="startBtn">Iniciar partida</button>
+    <p class="msg" id="setupMsg"></p>
+  </div>
+
+  <!-- Game area -->
+  <div class="section" id="gameArea">
+    <h2>Partida en curso</h2>
+    <div id="turnBanner"></div>
+    <label>Tu número (4 dígitos únicos):
+      <input type="text" id="guessInput" placeholder="Adivina el número" maxlength="4" />
+    </label>
+    <button onclick="makeGuess()" id="guessBtn">Enviar intento</button>
+    <p class="msg" id="guessMsg"></p>
+    <table id="attemptsTable">
+      <thead><tr><th>Jugador</th><th>Intento</th><th>Picas</th><th>Fijas</th></tr></thead>
+      <tbody id="attemptsBody"></tbody>
+    </table>
+    <p class="msg" id="gameResult"></p>
+    <button onclick="resetGame()" id="resetBtn" style="display:none">Nueva partida</button>
+  </div>
+
+  <script>
+    let gameId = null;
+    let currentMode = "solo";
+    let player1 = "";
+    let player2 = "";
+    let currentTurn = "";
+
+    function onModeChange() {
+      currentMode = document.getElementById("modeSelect").value;
+      document.getElementById("duoFields").style.display = currentMode === "duo" ? "block" : "none";
+    }
+
+    async function validateNumber() {
+      const number = document.getElementById("numberInput").value.trim();
+      const response = await fetch(`/validate/${encodeURIComponent(number)}`);
+      const data = await response.json();
+      const el = document.getElementById("result");
+      el.textContent = data.valid ? "Número válido" : "Número inválido";
+      el.style.color = data.valid ? "green" : "red";
+    }
+
+    async function startGame() {
+      player1 = document.getElementById("player1Input").value.trim();
+      player2 = document.getElementById("player2Input").value.trim();
+      const secretRaw = document.getElementById("secretInput").value.trim();
+      const mode = document.getElementById("modeSelect").value;
+
+      if (!player1) { document.getElementById("setupMsg").textContent = "Ingresa el nombre del Jugador 1."; return; }
+      if (mode === "duo" && (!player2 || !secretRaw)) {
+        document.getElementById("setupMsg").textContent = "En modo duo debes ingresar Jugador 2 y el número secreto.";
+        return;
+      }
+
+      const body = { mode, player1, player2: mode === "duo" ? player2 : null, secret: secretRaw || "" };
+      const res = await fetch("/games", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+      if (!res.ok) {
+        const err = await res.json();
+        document.getElementById("setupMsg").textContent = "Error: " + err.detail;
+        return;
+      }
+      const game = await res.json();
+      gameId = game.id;
+      currentMode = game.mode;
+      currentTurn = game.current_turn;
+
+      document.getElementById("setupArea").style.display = "none";
+      document.getElementById("gameArea").style.display = "block";
+      updateTurnBanner();
+    }
+
+    function updateTurnBanner() {
+      const banner = document.getElementById("turnBanner");
+      if (currentMode === "solo") {
+        banner.textContent = `Jugador: ${player1} | Modo solo — 10 intentos máximo`;
+      } else {
+        banner.textContent = `Turno de: ${currentTurn}`;
+      }
+    }
+
+    async function makeGuess() {
+      const guess = document.getElementById("guessInput").value.trim();
+      const player = currentMode === "solo" ? player1 : currentTurn;
+
+      const res = await fetch(`/games/${gameId}/guess`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ player, guess })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("guessMsg").textContent = "Error: " + data.detail;
+        return;
+      }
+      document.getElementById("guessMsg").textContent = "";
+      document.getElementById("guessInput").value = "";
+
+      // Add row to table
+      const tbody = document.getElementById("attemptsBody");
+      const row = document.createElement("tr");
+      row.innerHTML = `<td>${player}</td><td>${data.guess}</td><td>${data.picas}</td><td>${data.fijas}</td>`;
+      tbody.appendChild(row);
+
+      if (data.finished) {
+        const resultEl = document.getElementById("gameResult");
+        if (data.winner) {
+          resultEl.textContent = `🎉 ¡${data.winner} ganó! El número era correcto.`;
+          resultEl.className = "msg win";
+        } else {
+          resultEl.textContent = `😢 Se acabaron los intentos. ¡Mejor suerte la próxima!`;
+          resultEl.className = "msg lose";
+        }
+        document.getElementById("guessBtn").disabled = true;
+        document.getElementById("resetBtn").style.display = "inline-block";
+      } else {
+        // Update turn for duo
+        if (currentMode === "duo") {
+          currentTurn = currentTurn === player1 ? player2 : player1;
+        }
+        updateTurnBanner();
+      }
+    }
+
+    function resetGame() {
+      gameId = null;
+      currentMode = "solo";
+      player1 = ""; player2 = ""; currentTurn = "";
+      document.getElementById("setupArea").style.display = "block";
+      document.getElementById("gameArea").style.display = "none";
+      document.getElementById("attemptsBody").innerHTML = "";
+      document.getElementById("gameResult").textContent = "";
+      document.getElementById("guessBtn").disabled = false;
+      document.getElementById("resetBtn").style.display = "none";
+      document.getElementById("setupMsg").textContent = "";
+      document.getElementById("secretInput").value = "";
+      document.getElementById("player1Input").value = "";
+      document.getElementById("player2Input").value = "";
+    }
+  </script>
+</body>
+</html>

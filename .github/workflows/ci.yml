@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  # -------------------------------------------------------------------------
+  # 1. Static analysis
+  # -------------------------------------------------------------------------
+  lint:
+    name: Static Analysis (flake8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install flake8
+
+      - name: Run flake8
+        run: flake8 app/ tests/ e2e/
+
+  # -------------------------------------------------------------------------
+  # 2. Unit + BDD tests with coverage gate (≥ 80 %)
+  # -------------------------------------------------------------------------
+  unit-tests:
+    name: Unit & BDD Tests + Coverage
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests with coverage
+        # coverage gate enforced via --cov-fail-under=80 in pytest.ini
+        run: pytest
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: htmlcov/
+
+      - name: Upload coverage XML (for Sonar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  # -------------------------------------------------------------------------
+  # 3. E2E tests (Docker Compose)
+  # -------------------------------------------------------------------------
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker images
+        run: docker compose build
+
+      - name: Start webapp + db
+        run: docker compose up -d webapp db
+
+      - name: Wait for webapp to be healthy
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/validate/1234 && break
+            echo "Waiting for webapp... ($i)"
+            sleep 3
+          done
+
+      - name: Run E2E tests
+        run: docker compose run --rm e2e
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  # -------------------------------------------------------------------------
+  # 4. SonarCloud analysis (optional — requires SONAR_TOKEN secret)
+  # -------------------------------------------------------------------------
+  sonar:
+    name: SonarCloud Analysis
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    if: ${{ vars.SONAR_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download coverage XML
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-xml
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

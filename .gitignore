@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.pyc
+
+# Virtual environments
+venv/
+env/
+.venv/
+.env
+
+# Coverage
+.coverage
+coverage.xml
+htmlcov/
+
+# Test output
+test_output.txt
+
+# Database data (PostgreSQL data directory)
+db-data/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+

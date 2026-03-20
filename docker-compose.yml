@@ -1,0 +1,36 @@
+services:
+  webapp:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/numbers
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/validate/1234"]
+      interval: 30s
+      timeout: 10s
+      retries: 3  
+  unittests:
+    build: .
+    command: pytest 
+    volumes:
+      - .:/app
+    depends_on:
+      - webapp
+  e2e:
+    build: .
+    command: pytest e2e
+    volumes:
+      - .:/app
+    depends_on:
+      - webapp
+  db:
+    image: postgres:16
+    ports:
+      - 5432:5432
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=numbers
+    volumes:
+      - ./db-data:/var/lib/postgresql/data

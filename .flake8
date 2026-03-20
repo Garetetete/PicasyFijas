@@ -1,0 +1,11 @@
+[flake8]
+max-line-length = 120
+exclude =
+    __pycache__,
+    .git,
+    db-data,
+    htmlcov
+per-file-ignores =
+    # Allow assert statements in tests
+    tests/*:S101
+    e2e/*:S101
